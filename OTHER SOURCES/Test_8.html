@@ -162,7 +162,7 @@ select.answer-select{min-width:145px;padding:8px;border:1px solid var(--line);bo
 <div class="layout">
 <aside class="sidebar">
 <h2>Thông tin thí sinh</h2>
-<div class="profile"><input id="candidateName" placeholder="Họ và tên"/><input id="candidateNumber" placeholder="Số báo danh"/></div>
+<div class="profile"><input id="candidateName" placeholder="Họ và tên"/><input id="studentClass" placeholder="Lớp (Ví dụ: IELTS 10)"/><input id="candidateNumber" placeholder="Số báo danh"/></div>
 <div class="progress-line"><span id="progressBar"></span></div>
 <div class="progress-text"><span>Đã trả lời</span><strong id="progressText">0/40</strong></div>
 <div class="section-links">
@@ -179,7 +179,7 @@ select.answer-select{min-width:145px;padding:8px;border:1px solid var(--line);bo
 </aside>
 <main class="main">
 <section class="hero"><h2>Listening Practice Test 8</h2><p>Nghe một file audio liên tục từ Section 1 đến Section 4, hoàn thành 40 câu và nhấn <b>Nộp bài</b> để xem điểm.</p></section>
-<div class="result-panel" id="resultPanel"></div>
+<div class="result-panel" id="resultPanel"></div><div id="sheetStatusBox" style="display:none;background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 18px;margin:15px 0"><button type="button" id="resendSheetBtn" class="ghost-btn">GỬI LẠI KẾT QUẢ VỀ SHEET</button><div id="sheetStatus" style="font-size:13px;margin-top:6px"></div></div>
 <section aria-hidden="true" class="transcript-panel" id="transcriptPanel">
 <div class="transcript-heading">
 <div>
@@ -563,7 +563,7 @@ select.answer-select{min-width:145px;padding:8px;border:1px solid var(--line);bo
 const KEY='ieltsListeningTest8WithTapescriptState_v1';
 const ANSWERS={"1": ["bittens"], "2": ["group"], "3": ["23", "£23"], "4": ["12.50", "12.5", "£12.50", "£12.5"], "5": ["back"], "6": ["wheelchair", "a wheelchair"], "7": ["lift", "the lift"], "8": ["library", "the library"], "9": ["vegetarian", "vegetarians"], "10": ["pizza", "pizzas"], "11": ["C"], "12": ["A"], "13": ["B"], "14": ["A"], "15": ["B"], "16": ["B", "A"], "17": ["A"], "18": ["C"], "19": ["B"], "20": ["C"], "21": ["A"], "22": ["A"], "23": ["C"], "24": ["C"], "25": ["B"], "26": ["B"], "27": ["D"], "28": ["A"], "29": ["F"], "30": ["G"], "31": ["company", "a company"], "32": ["original"], "33": ["description", "a description"], "34": ["engineering"], "35": ["communication"], "36": ["language", "a language"], "37": ["salary", "a salary"], "38": ["lonely", "lohley"], "39": ["industrial"], "40": ["government"]};
 const SECTION_RANGES={1:[1,10],2:[11,20],3:[21,30],4:[31,40]};
-let state={answers:{},name:'',number:'',audioTime:0,submitted:false,lastResult:null};
+let state={answers:{},name:'',number:'',className:'',sheetStatus:'',sheetAttemptId:'',sheetStartedAt:0,sheetSubmittedAt:0,audioTime:0,submitted:false,lastResult:null};
 let timerSeconds=1800,timerInterval=null,timerRunning=false;
 
 function normalize(value){
@@ -585,6 +585,8 @@ function toast(message){
 function save(){
   state.name=document.getElementById('candidateName').value;
   state.number=document.getElementById('candidateNumber').value;
+  state.className=document.getElementById('studentClass').value;
+  try{localStorage.setItem('ielts_listening_last_class_v1',state.className)}catch(e){}
   state.audioTime=document.getElementById('audio').currentTime||0;
   localStorage.setItem(KEY,JSON.stringify(state));
   updateProgress();
@@ -596,6 +598,10 @@ function load(){
   }catch(error){}
   document.getElementById('candidateName').value=state.name||'';
   document.getElementById('candidateNumber').value=state.number||'';
+  if(!state.className){try{state.className=localStorage.getItem('ielts_listening_last_class_v1')||''}catch(e){}}
+  document.getElementById('studentClass').value=state.className||'';
+  if(!state.sheetStartedAt)state.sheetStartedAt=Date.now();
+  updateSheetStatusUI();
 
   document.querySelectorAll('[data-q]').forEach(element=>{
     const question=element.dataset.q;
@@ -822,6 +828,13 @@ function renderResultPanel(total,totals,unanswered,summary,shouldScroll=true){
     panel.scrollIntoView({behavior:'smooth',block:'center'});
   }
 }
+const SHEET_TEST_NO=8;
+const SHEET_CONFIG={enabled:true,webAppUrl:'https://script.google.com/macros/s/AKfycbzCX-jRyn28wS8lEQ-wtdM8qspFr-Ptj1c2r3ctxpi3hseVZ1UMBE8N4jXAx1-03pLn/exec',requestTimeoutMs:12000};
+function sheetTestId(){return 'IELTS-LISTENING-FULL-OTHER-TEST-'+String(SHEET_TEST_NO).padStart(2,'0')}
+function updateSheetStatusUI(){const box=document.getElementById('sheetStatusBox');const el=document.getElementById('sheetStatus');if(!el)return;if(box)box.style.display=state.submitted?'block':'none';el.textContent=state.sheetStatus==='sent'?'✓ Đã gửi kết quả về Google Sheet.':state.sheetStatus==='failed'?'⚠ Chưa gửi được kết quả về Google Sheet. Bấm GỬI LẠI KẾT QUẢ để thử lại.':state.sheetStatus==='sending'?'Đang gửi kết quả về Google Sheet...':'';}
+function sheetPayload(){const r=sheetResults();const testId=sheetTestId();const submittedAt=state.sheetSubmittedAt||Date.now();const startedAt=state.sheetStartedAt||submittedAt;return {skill:'LISTENING',studentName:state.name||'',class:state.className||'',id:state.number||'',testId:testId,testName:'IELTS Listening Full Test – Other Sources – Test '+SHEET_TEST_NO,testVersion:'hoancau-sheet-v1',attemptId:state.sheetAttemptId||(testId+'_'+submittedAt),score:r.correct,total:40,percentage:Math.round(r.correct/40*100),correct:r.correct,wrong:r.wrong,blank:r.blank,durationSeconds:Math.max(0,Math.round((submittedAt-startedAt)/1000)),startedAt:new Date(startedAt).toISOString(),submittedAt:new Date(submittedAt).toISOString(),answers:r.answers,questionResults:r.questionResults,appVersion:'hoancau-sheet-v1'}}
+function sheetResults(){const answers={},questionResults=[];let correct=0,blank=0;for(let q=1;q<=40;q++){const given=selectedAnswer(q);answers[q]=given;const ok=isCorrect(String(q),given);if(ok)correct++;if(given==='')blank++;questionResults.push({questionNumber:q,studentAnswer:given,correctAnswer:(ANSWERS[q]||[])[0]||'',status:given===''?'blank':ok?'correct':'wrong'});}return {correct:correct,wrong:40-correct-blank,blank:blank,answers:answers,questionResults:questionResults}}
+async function sendSheetResult(newAttempt){if(!SHEET_CONFIG.enabled||!state.submitted)return;save();if(newAttempt||!state.sheetAttemptId){state.sheetSubmittedAt=Date.now();state.sheetAttemptId=sheetTestId()+'_'+state.sheetSubmittedAt;}state.sheetStatus='sending';save();updateSheetStatusUI();try{const ctrl=new AbortController();const to=setTimeout(()=>ctrl.abort(),SHEET_CONFIG.requestTimeoutMs);const res=await fetch(SHEET_CONFIG.webAppUrl,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(sheetPayload()),signal:ctrl.signal});clearTimeout(to);if(!res.ok)throw new Error('HTTP '+res.status);state.sheetStatus='sent'}catch(e){state.sheetStatus='failed'}save();updateSheetStatusUI();}
 function submitTest(){
   clearMarks();
   const totals=[];
@@ -835,6 +848,7 @@ function submitTest(){
   state.lastResult={total,totals,unanswered,summary};
   renderResultPanel(total,totals,unanswered,summary,true);
   save();
+  sendSheetResult(true);
 }
 function resetAll(){
   if(!confirm('Xóa toàn bộ câu trả lời, điểm và tiến độ nghe?')) return;
@@ -914,6 +928,8 @@ document.addEventListener('DOMContentLoaded',()=>{
   document.getElementById('closeAllTranscript')?.addEventListener('click',closeAllTranscriptSections);
   document.getElementById('candidateName').addEventListener('input',save);
   document.getElementById('candidateNumber').addEventListener('input',save);
+  document.getElementById('studentClass').addEventListener('input',save);
+  document.getElementById('resendSheetBtn').addEventListener('click',()=>sendSheetResult(false));
 
   let lastSave=0;
   document.getElementById('audio').addEventListener('timeupdate',()=>{
